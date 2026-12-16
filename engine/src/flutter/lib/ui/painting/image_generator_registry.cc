@@ -62,9 +62,9 @@ namespace flutter {
 
 ImageGeneratorRegistry::ImageGeneratorRegistry() : weak_factory_(this) {
 #if defined(FLUTTER_USE_RUST_IMAGE_CODECS)
-  // WebP, JPEG, PNG, ICO and animated PNG come from the Rust decoders in
+  // WebP, JPEG, PNG, GIF, ICO and animated PNG come from the Rust decoders in
   // `//flutter/third_party/rust_image_codecs`, which replace libwebp,
-  // libjpeg-turbo and libpng. Higher priority than the Skia codecs below;
+  // libjpeg-turbo, libpng and wuffs. Higher priority than the Skia codecs below;
   // anything this factory declines is offered to the Skia codecs and the
   // platform decoders after it.
   AddFactory(
