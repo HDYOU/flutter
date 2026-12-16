@@ -19,6 +19,9 @@ pub struct PngImage {
   pub height: u32,
   pub rgba: Vec<u8>,
   pub has_alpha: bool,
+  /// The embedded ICC profile, if any. Handed to Skia so that wide gamut
+  /// content keeps its colour space instead of being flattened to sRGB.
+  pub icc: Vec<u8>,
 }
 
 pub fn open(data: &[u8]) -> Result<PngImage, OpenError> {
@@ -28,16 +31,24 @@ pub fn open(data: &[u8]) -> Result<PngImage, OpenError> {
 
   let mut reader = decoder.read_info().map_err(invalid)?;
 
-  let (width, height, has_alpha) = {
+  let (width, height, has_alpha, icc) = {
     let info = reader.info();
     if info.animation_control.is_some() || info.frame_control.is_some() {
+      return Err(OpenError::Unsupported);
+    }
+    if info.bit_depth == BitDepth::Sixteen {
+      // 16-bit PNGs are the usual carrier of extended range content; Skia
+      // hands them to the engine as F16 so Impeller can render them without
+      // clipping. Downgrading them to 8 bits here would silently lose that, so
+      // decline and let the caller fall back.
       return Err(OpenError::Unsupported);
     }
     let has_alpha = match info.color_type {
       ColorType::GrayscaleAlpha | ColorType::Rgba => true,
       _ => info.trns.is_some(),
     };
-    (info.width, info.height, has_alpha)
+    let icc = info.icc_profile.as_ref().map(|data| data.to_vec()).unwrap_or_default();
+    (info.width, info.height, has_alpha, icc)
   };
 
   if width == 0 || height == 0 {
@@ -52,7 +63,7 @@ pub fn open(data: &[u8]) -> Result<PngImage, OpenError> {
   let output = reader.next_frame(&mut buffer).map_err(invalid)?;
   let rgba = to_rgba(&output, &buffer[..output.buffer_size()])?;
 
-  Ok(PngImage { width, height, rgba, has_alpha })
+  Ok(PngImage { width, height, rgba, has_alpha, icc })
 }
 
 fn invalid(error: png::DecodingError) -> OpenError {

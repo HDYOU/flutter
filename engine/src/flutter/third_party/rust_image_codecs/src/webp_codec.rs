@@ -9,7 +9,7 @@
 //! the pixels it gets, which is why the frame info reported to the C++ side
 //! always describes a full-canvas frame that replaces its predecessor.
 
-use wpd::api::{Decoder, Format};
+use wpd::api::{Decoder, Format, Metadata};
 
 use crate::OpenError;
 
@@ -20,6 +20,8 @@ pub struct WebpImage {
   pub frame_count: u32,
   pub loop_count: u32,
   pub has_alpha: bool,
+  /// The embedded ICC profile, if any.
+  pub icc: Vec<u8>,
   /// The index of the frame `decoder` will hand out next.
   next_index: u32,
   scratch: Vec<u8>,
@@ -51,6 +53,10 @@ impl WebpImage {
 
     let width = info.width as u32;
     let height = info.height as u32;
+    let icc = decoder
+      .metadata(Metadata::Iccp)
+      .map(|profile| profile.to_vec())
+      .unwrap_or_default();
     Ok(WebpImage {
       decoder,
       width,
@@ -58,6 +64,7 @@ impl WebpImage {
       frame_count: info.frame_count.max(1) as u32,
       loop_count: info.loop_count.max(0) as u32,
       has_alpha: info.has_alpha,
+      icc,
       next_index: 0,
       scratch: vec![0u8; width as usize * height as usize * 4],
     })

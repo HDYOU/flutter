@@ -6,14 +6,18 @@
 
 use flutter_image_codecs::{
   decode_rgba, flutter_image_codec_detect, flutter_image_decoder_create,
-  flutter_image_decoder_decode, flutter_image_decoder_destroy, flutter_image_decoder_frame_info,
-  Format, ImageDecoder, OpenError, FORMAT_JPEG, FORMAT_PNG, FORMAT_WEBP,
+  flutter_image_decoder_decode, flutter_image_decoder_destroy,
+  flutter_image_decoder_frame_info, flutter_image_decoder_icc_profile, Format,
+  ImageDecoder, OpenError, FORMAT_JPEG, FORMAT_PNG, FORMAT_WEBP,
 };
 
 const PNG: &[u8] = include_bytes!("fixtures/alpha_rgba.png");
 const JPEG: &[u8] = include_bytes!("fixtures/gradient.jpg");
 const STILL_WEBP: &[u8] = include_bytes!("fixtures/still.webp");
 const ANIMATED_WEBP: &[u8] = include_bytes!("fixtures/animated.webp");
+const PNG_WITH_ICC: &[u8] = include_bytes!("fixtures/srgb_icc.png");
+const JPEG_WITH_ICC: &[u8] = include_bytes!("fixtures/srgb_icc.jpg");
+const PNG_16_BIT: &[u8] = include_bytes!("fixtures/gray16.png");
 
 #[test]
 fn png_decodes_to_rgba() {
@@ -100,6 +104,28 @@ fn row_stride_and_short_buffers_are_checked() {
 }
 
 #[test]
+fn embedded_color_profiles_are_exposed() {
+  // Impeller picks SDR, extended range or HDR from the colour space attached to
+  // the decoded image, so a profile must not be dropped.
+  let png = ImageDecoder::open(PNG_WITH_ICC).expect("png with icc opens");
+  assert!(png.icc_profile().len() > 100, "expected an ICC profile");
+
+  let jpeg = ImageDecoder::open(JPEG_WITH_ICC).expect("jpeg with icc opens");
+  assert!(jpeg.icc_profile().len() > 100, "expected an ICC profile");
+
+  // Images without a profile report none, leaving the caller on sRGB.
+  let plain = ImageDecoder::open(JPEG).expect("plain jpeg opens");
+  assert!(plain.icc_profile().is_empty());
+}
+
+#[test]
+fn sixteen_bit_pngs_are_declined() {
+  // Skia decodes these to F16 so extended range content is not clipped; the
+  // 8-bit path here must not silently take over.
+  assert!(matches!(ImageDecoder::open(PNG_16_BIT), Err(OpenError::Unsupported)));
+}
+
+#[test]
 fn c_abi_round_trips() {
   unsafe {
     assert_eq!(flutter_image_codec_detect(PNG.as_ptr(), PNG.len()), FORMAT_PNG);
@@ -126,7 +152,20 @@ fn c_abi_round_trips() {
     );
     assert_eq!(&rgba[0..4], &[255, 0, 0, 255]);
 
+    let mut icc_length = 0usize;
+    assert!(flutter_image_decoder_icc_profile(decoder, &mut icc_length).is_null());
+    assert_eq!(icc_length, 0);
+
     flutter_image_decoder_destroy(decoder);
+
+    // The profile of an image that has one is reachable through the ABI too.
+    let icc_decoder = flutter_image_decoder_create(PNG_WITH_ICC.as_ptr(), PNG_WITH_ICC.len(), std::ptr::null_mut());
+    assert!(!icc_decoder.is_null());
+    let mut icc_length = 0usize;
+    let icc = flutter_image_decoder_icc_profile(icc_decoder, &mut icc_length);
+    assert!(!icc.is_null());
+    assert!(icc_length > 100);
+    flutter_image_decoder_destroy(icc_decoder);
 
     // Garbage is rejected, and a null pointer is never dereferenced.
     assert!(flutter_image_decoder_create(b"nope".as_ptr(), 4, std::ptr::null_mut()).is_null());

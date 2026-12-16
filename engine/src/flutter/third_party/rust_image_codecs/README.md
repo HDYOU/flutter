@@ -24,6 +24,14 @@ Behaviour worth knowing:
   returns `NULL` with an empty error message) so that the engine's existing
   `flutter::APNGImageGenerator`, which owns the APNG disposal and blending
   logic, keeps handling them.
+* PNG: 16-bit images are declined for the same reason. Skia hands them to the
+  engine as `F16` so extended range content is not clipped; decoding them to
+  eight bits per channel here would silently narrow them.
+* Colour profiles: an embedded ICC profile is passed through to the caller
+  (`flutter_image_decoder_icc_profile`) and attached to the decoded image's
+  `SkImageInfo` by `flutter::RustImageGenerator`. Impeller reads that colour
+  space to decide between SDR, extended range and HDR uploads, so without it
+  Display P3 and other wide gamut images would be treated as sRGB.
 * JPEG: decoded straight to RGBA, so grayscale, CMYK and YCCK inputs all take
   the same path.
 * WebP: frames are handed out **composited**, meaning every frame is the full
@@ -40,6 +48,17 @@ the integration on. `flutter::ImageGeneratorRegistry` then installs
 `flutter::RustImageGenerator` above the Skia codecs; anything this library
 declines falls through to the previous decoder path, so GIF, BMP, WBMP, ICO,
 APNG and platform decoders are unaffected.
+
+## Both rendering backends
+
+The engine decodes compressed images through `flutter::ImageDescriptor`, which
+asks `ImageGeneratorRegistry` for a generator and then calls `GetInfo`,
+`GetFrameInfo` and `GetPixels`. Both `flutter::ImageDecoderSkia` and
+`flutter::ImageDecoderImpeller` go through that same descriptor, and Impeller's
+`DecodeToBitmap` reads pixels from the descriptor's `SkPixmap` rather than
+invoking an `SkCodec` itself. Registering `flutter::RustImageGenerator` above
+the Skia codecs therefore covers the Impeller backend as well as the Skia one;
+the only `SkCodec` use left in `impeller/` is its playground test harness.
 
 ## Building stand alone
 

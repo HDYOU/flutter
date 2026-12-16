@@ -10,6 +10,7 @@
 #include "flutter/fml/logging.h"
 #include "third_party/skia/include/codec/SkCodecAnimation.h"
 #include "third_party/skia/include/core/SkAlphaType.h"
+#include "third_party/skia/include/core/SkColorSpace.h"
 #include "third_party/skia/include/core/SkColorType.h"
 #include "third_party/skia/include/core/SkPixmap.h"
 #include "third_party/skia/include/core/SkSamplingOptions.h"
@@ -34,13 +35,29 @@ RustImageGenerator::RustImageGenerator(const sk_sp<SkData>& buffer,
                                        const FlutterImageCodecInfo& codec_info)
     : buffer_(buffer),
       decoder_(decoder),
-      info_(SkImageInfo::Make(static_cast<int32_t>(codec_info.width),
-                              static_cast<int32_t>(codec_info.height),
-                              kRGBA_8888_SkColorType,
-                              kPremul_SkAlphaType)),
       frame_count_(codec_info.frame_count == 0 ? 1 : codec_info.frame_count),
       play_count_(codec_info.loop_count == 0 ? kInfinitePlayCount
-                                             : codec_info.loop_count) {}
+                                             : codec_info.loop_count) {
+  // Carry the encoded colour space over to Skia. Impeller reads it back out of
+  // this `SkImageInfo` to decide between SDR, extended range and HDR uploads,
+  // so dropping it here would silently flatten wide gamut images.
+  sk_sp<SkColorSpace> color_space;
+  size_t icc_length = 0;
+  const uint8_t* icc =
+      flutter_image_decoder_icc_profile(decoder_, &icc_length);
+  if (icc != nullptr && icc_length > 0) {
+    color_space = SkColorSpace::MakeICC(icc, icc_length);
+    if (!color_space) {
+      FML_DLOG(WARNING) << "Unsupported ICC profile in image; "
+                           "assuming sRGB.";
+    }
+  }
+
+  info_ = SkImageInfo::Make(static_cast<int32_t>(codec_info.width),
+                            static_cast<int32_t>(codec_info.height),
+                            kRGBA_8888_SkColorType, kPremul_SkAlphaType,
+                            std::move(color_space));
+}
 
 RustImageGenerator::~RustImageGenerator() {
   if (decoder_ != nullptr) {

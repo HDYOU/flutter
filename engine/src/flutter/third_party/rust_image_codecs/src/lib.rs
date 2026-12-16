@@ -80,13 +80,17 @@ enum Image {
 pub struct ImageDecoder {
   image: Image,
   info: FlutterImageCodecInfo,
+  /// The embedded ICC profile, empty when the image has none. It is exposed to
+  /// the engine so wide gamut content keeps its colour space instead of being
+  /// assumed to be sRGB.
+  icc: Vec<u8>,
 }
 
 impl ImageDecoder {
   /// Sniff `data` and build a decoder for it.
   pub fn open(data: &[u8]) -> Result<ImageDecoder, OpenError> {
     let detected = format::detect(data);
-    let (image, info) = match detected {
+    let (image, info, icc) = match detected {
       Format::Png => {
         let png = png_codec::open(data)?;
         let info = FlutterImageCodecInfo {
@@ -97,7 +101,8 @@ impl ImageDecoder {
           has_alpha: i32::from(png.has_alpha),
           format: FORMAT_PNG,
         };
-        (Image::Png(png), info)
+        let icc = png.icc.clone();
+        (Image::Png(png), info, icc)
       },
       Format::Jpeg => {
         let jpeg = jpeg_codec::open(data)?;
@@ -110,7 +115,8 @@ impl ImageDecoder {
           has_alpha: 0,
           format: FORMAT_JPEG,
         };
-        (Image::Jpeg(jpeg), info)
+        let icc = jpeg.icc.clone();
+        (Image::Jpeg(jpeg), info, icc)
       },
       Format::Webp => {
         let webp = webp_codec::WebpImage::open(data)?;
@@ -122,15 +128,21 @@ impl ImageDecoder {
           has_alpha: i32::from(webp.has_alpha),
           format: FORMAT_WEBP,
         };
-        (Image::Webp(webp), info)
+        let icc = webp.icc.clone();
+        (Image::Webp(webp), info, icc)
       },
       Format::Unknown => return Err(OpenError::Unsupported),
     };
-    Ok(ImageDecoder { image, info })
+    Ok(ImageDecoder { image, info, icc })
   }
 
   pub fn info(&self) -> FlutterImageCodecInfo {
     self.info
+  }
+
+  /// The embedded ICC profile, empty when there is none.
+  pub fn icc_profile(&self) -> &[u8] {
+    &self.icc
   }
 
   pub fn frame_info(&mut self, frame: u32) -> Result<FlutterImageFrameInfo, String> {
@@ -355,6 +367,40 @@ pub unsafe extern "C" fn flutter_image_decoder_frame_info(
       -1
     },
   }
+}
+
+/// The embedded ICC profile.
+///
+/// Returns a pointer to the profile bytes owned by the decoder, valid until the
+/// decoder is destroyed, and sets `out_len`. Returns null and sets `out_len` to
+/// zero when the image carries no profile.
+///
+/// # Safety
+///
+/// `decoder` must be a live decoder and `out_len` must be null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn flutter_image_decoder_icc_profile(
+  decoder: *mut ImageDecoder,
+  out_len: *mut usize,
+) -> *const u8 {
+  if decoder.is_null() {
+    if !out_len.is_null() {
+      // SAFETY: the caller guarantees the out pointer is writable.
+      unsafe { *out_len = 0 };
+    }
+    return std::ptr::null();
+  }
+  // SAFETY: the caller guarantees a live decoder.
+  let decoder = unsafe { &*decoder };
+  let icc = decoder.icc_profile();
+  if !out_len.is_null() {
+    // SAFETY: the caller guarantees the out pointer is writable.
+    unsafe { *out_len = icc.len() };
+  }
+  if icc.is_empty() {
+    return std::ptr::null();
+  }
+  icc.as_ptr()
 }
 
 /// Decode `frame` into `dst` as tightly packed RGBA.

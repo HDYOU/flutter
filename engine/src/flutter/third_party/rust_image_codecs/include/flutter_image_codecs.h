@@ -72,6 +72,13 @@ int32_t flutter_image_decoder_frame_info(FlutterImageDecoder* decoder,
                                          uint32_t frame,
                                          FlutterImageFrameInfo* out_frame_info);
 
+// The embedded ICC profile, or NULL when the image has none. The bytes belong
+// to the decoder and stay valid until it is destroyed. `out_len` receives the
+// profile size and is set to zero when there is no profile. Used to tag wide
+// gamut content so Impeller can render it without flattening it to sRGB.
+const uint8_t* flutter_image_decoder_icc_profile(FlutterImageDecoder* decoder,
+                                                 size_t* out_len);
+
 // Decodes `frame` into `dst` as RGBA rows of `row_bytes` bytes each.
 // Returns 0 on success, -1 on failure.
 int32_t flutter_image_decoder_decode(FlutterImageDecoder* decoder,

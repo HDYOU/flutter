@@ -14,6 +14,9 @@ pub struct JpegImage {
   pub width: u32,
   pub height: u32,
   pub rgba: Vec<u8>,
+  /// The embedded ICC profile, if any, so the engine can tag wide gamut
+  /// content instead of assuming sRGB.
+  pub icc: Vec<u8>,
 }
 
 pub fn open(data: &[u8]) -> Result<JpegImage, OpenError> {
@@ -34,5 +37,10 @@ pub fn open(data: &[u8]) -> Result<JpegImage, OpenError> {
     )));
   }
 
-  Ok(JpegImage { width: width as u32, height: height as u32, rgba: image.data })
+  Ok(JpegImage {
+    width: width as u32,
+    height: height as u32,
+    rgba: image.data,
+    icc: image.icc_profile.unwrap_or_default(),
+  })
 }
