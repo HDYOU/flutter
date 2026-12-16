@@ -22,6 +22,9 @@
 #endif
 
 #include "image_generator_apng.h"
+#if defined(FLUTTER_USE_RUST_IMAGE_CODECS)
+#include "image_generator_rust.h"
+#endif
 
 #include <mutex>
 
@@ -50,6 +53,19 @@ ImageGeneratorRegistry::ImageGeneratorRegistry() : weak_factory_(this) {
         return APNGImageGenerator::MakeFromData(std::move(buffer));
       },
       0);
+
+#if defined(FLUTTER_USE_RUST_IMAGE_CODECS)
+  // WebP, JPEG and PNG come from the Rust decoders in
+  // `//flutter/third_party/rust_image_codecs`, which replace libwebp,
+  // libjpeg-turbo and libpng. Higher priority than the Skia codecs below; the
+  // animated PNGs this factory declines are picked up by the APNG generator
+  // registered above.
+  AddFactory(
+      [](sk_sp<SkData> buffer) {
+        return RustImageGenerator::MakeFromData(std::move(buffer));
+      },
+      1);
+#endif
 
   static std::once_flag register_skia_codecs;
   std::call_once(register_skia_codecs, RegisterSkiaCodecs);

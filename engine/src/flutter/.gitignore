@@ -33,6 +33,9 @@ xcuserdata
 *.log
 *.pyc
 *.swp
+
+# Pinned Rust dependencies for the image codecs are part of the build.
+!third_party/rust_image_codecs/Cargo.lock
 .atom/
 .buildlog/
 .history

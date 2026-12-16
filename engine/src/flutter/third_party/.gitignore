@@ -15,6 +15,7 @@
 !accessibility/
 !boringssl/
 !canvaskit/
+!rust_image_codecs/
 !spring_animation/
 !test_shaders/
 !tonic/

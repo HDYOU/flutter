@@ -1,0 +1,163 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Memory safe WebP, JPEG and PNG decoding, replacing the bundled libwebp,
+# libjpeg-turbo and libpng decoders. See README.md.
+
+declare_args() {
+  # Decode WebP, JPEG and PNG with the Rust codecs in this directory instead of
+  # the bundled C libraries. Ignored where no Rust target maps to the GN
+  # toolchain (the web build, where images are decoded by the browser).
+  flutter_use_rust_image_codecs = true
+}
+
+# Maps a GN toolchain onto the Rust target triple cargo expects. Leaves the
+# value empty for targets this crate does not support, which turns the
+# integration off instead of breaking the build.
+_rust_target = ""
+_ndk_clang = ""
+
+if (is_android) {
+  if (current_cpu == "arm64") {
+    _rust_target = "aarch64-linux-android"
+    _ndk_clang = "aarch64-linux-android"
+  } else if (current_cpu == "arm") {
+    _rust_target = "armv7-linux-androideabi"
+    _ndk_clang = "armv7a-linux-androideabi"
+  } else if (current_cpu == "x64") {
+    _rust_target = "x86_64-linux-android"
+    _ndk_clang = "x86_64-linux-android"
+  } else if (current_cpu == "x86") {
+    _rust_target = "i686-linux-android"
+    _ndk_clang = "i686-linux-android"
+  }
+} else if (is_ios) {
+  # Device and simulator builds share `current_cpu` on arm64; the simulator
+  # slice is distinguished through `target_platform`.
+  if (current_cpu == "arm64") {
+    if (defined(target_platform) && target_platform == "ios-simulator") {
+      _rust_target = "aarch64-apple-ios-sim"
+    } else {
+      _rust_target = "aarch64-apple-ios"
+    }
+  } else if (current_cpu == "x64") {
+    _rust_target = "x86_64-apple-ios"
+  }
+} else if (is_mac) {
+  if (current_cpu == "arm64") {
+    _rust_target = "aarch64-apple-darwin"
+  } else if (current_cpu == "x64") {
+    _rust_target = "x86_64-apple-darwin"
+  }
+} else if (is_win) {
+  if (current_cpu == "x64") {
+    _rust_target = "x86_64-pc-windows-msvc"
+  } else if (current_cpu == "x86") {
+    _rust_target = "i686-pc-windows-msvc"
+  } else if (current_cpu == "arm64") {
+    _rust_target = "aarch64-pc-windows-msvc"
+  }
+} else if (is_linux) {
+  if (current_cpu == "x64") {
+    _rust_target = "x86_64-unknown-linux-gnu"
+  } else if (current_cpu == "arm64") {
+    _rust_target = "aarch64-unknown-linux-gnu"
+  } else if (current_cpu == "arm") {
+    _rust_target = "armv7-unknown-linux-gnueabihf"
+  }
+}
+
+_enabled = flutter_use_rust_image_codecs && !is_wasm && _rust_target != ""
+
+config("rust_image_codecs_public_config") {
+  include_dirs = [ "include" ]
+  if (_enabled) {
+    defines = [ "FLUTTER_USE_RUST_IMAGE_CODECS" ]
+  }
+}
+
+if (_enabled) {
+  _static_library_name = "libflutter_image_codecs.a"
+  if (is_win) {
+    _static_library_name = "flutter_image_codecs.lib"
+  }
+
+  action("rust_image_codecs_build") {
+    script = "build_rust_library.py"
+
+    sources = [
+      "Cargo.lock",
+      "Cargo.toml",
+      "build_rust_library.py",
+      "include/flutter_image_codecs.h",
+      "src/format.rs",
+      "src/jpeg_codec.rs",
+      "src/lib.rs",
+      "src/png_codec.rs",
+      "src/webp_codec.rs",
+    ]
+
+    outputs = [ "$target_out_dir/$_static_library_name" ]
+
+    args = [
+      "--crate-dir",
+      rebase_path(".", root_build_dir),
+      "--out-dir",
+      rebase_path(target_out_dir, root_build_dir),
+      "--target",
+      _rust_target,
+      "--profile",
+      "release",
+    ]
+
+    if (is_android) {
+      # rustc drives the linker directly, so it needs the NDK's clang
+      # wrapper for the ABI and API level being built.
+      if (defined(android_toolchain_root) && defined(android_api_level)) {
+        args += [
+          "--linker",
+          rebase_path(
+              "$android_toolchain_root/bin/${_ndk_clang}${android_api_level}-clang",
+              root_build_dir),
+          "--ar",
+          rebase_path("$android_toolchain_root/bin/llvm-ar", root_build_dir),
+        ]
+      }
+    }
+
+    # Cargo writes into its own target directory inside the output tree, so the
+    # action produces nothing outside `target_out_dir`.
+  }
+
+  config("rust_image_codecs_link") {
+    lib_dirs = [ target_out_dir ]
+    libs = [ "flutter_image_codecs" ]
+    if (is_linux) {
+      # Rust's standard library needs these on some distributions; Flutter
+      # links them for other third party libraries already, so repeat them
+      # here to keep the order right.
+      libs += [
+        "dl",
+        "pthread",
+      ]
+    }
+  }
+
+  # Header-only target: consumers only need the include path and the define,
+  # and the static library is attached to their link line by the config.
+  source_set("rust_image_codecs") {
+    public = [ "include/flutter_image_codecs.h" ]
+    public_configs = [ ":rust_image_codecs_public_config" ]
+    all_dependent_configs = [ ":rust_image_codecs_link" ]
+    deps = [ ":rust_image_codecs_build" ]
+    sources = []
+  }
+} else {
+  # Keep the target defined so that consumers can depend on it unconditionally.
+  source_set("rust_image_codecs") {
+    public = [ "include/flutter_image_codecs.h" ]
+    public_configs = [ ":rust_image_codecs_public_config" ]
+    sources = []
+  }
+}

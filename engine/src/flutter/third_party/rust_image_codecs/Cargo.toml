@@ -1,0 +1,38 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+[package]
+name = "flutter_image_codecs"
+description = "Memory safe WebP, JPEG and PNG decoding for the Flutter engine."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "BSD-3-Clause"
+publish = false
+
+[lib]
+name = "flutter_image_codecs"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# Replaces the bundled libjpeg-turbo (`//flutter/third_party/libjpeg-turbo`).
+libjpeg-turbo-rs = { version = "0.10.2", default-features = false, features = [
+  "std",
+  "simd",
+] }
+
+# Replaces the bundled libpng (`//flutter/third_party/libpng`). This is the
+# `image-png` project (https://github.com/image-rs/image-png).
+png = { version = "0.18.1", default-features = false }
+
+# Replaces the bundled libwebp (`//flutter/third_party/libwebp`).
+wpd = { git = "https://github.com/halidecx/wpd", rev = "32db2ea1759d2ebf05b6c38bc0d99d84b5876c17" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+# A panic must not unwind into the C++ frames that call this library; every
+# entry point catches it and reports an error instead (see src/lib.rs).
+panic = "unwind"

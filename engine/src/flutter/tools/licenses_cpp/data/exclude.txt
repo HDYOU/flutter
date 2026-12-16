@@ -63,6 +63,7 @@
 ^flutter/third_party/pkg/vector_math/.*
 ^flutter/third_party/protobuf/.*
 ^flutter/third_party/pyyaml/.*
+^flutter/third_party/rust_image_codecs/third_party/vendor/.*
 ^flutter/third_party/skia/third_party/freetype2/.*
 ^flutter/third_party/skia/third_party/icu/.*
 ^flutter/third_party/skia/third_party/libgrapheme/.*
