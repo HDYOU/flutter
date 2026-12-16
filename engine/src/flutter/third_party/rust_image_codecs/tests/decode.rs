@@ -9,7 +9,8 @@ use flutter_image_codecs::{
   flutter_image_decoder_decode, flutter_image_decoder_destroy,
   flutter_image_codec_encode_png, flutter_image_codec_free_buffer,
   flutter_image_decoder_frame_info, flutter_image_decoder_icc_profile, Format,
-  ImageDecoder, OpenError, FORMAT_ICO, FORMAT_JPEG, FORMAT_PNG, FORMAT_WEBP,
+  ImageDecoder, OpenError, FORMAT_GIF, FORMAT_ICO, FORMAT_JPEG, FORMAT_PNG,
+  FORMAT_WEBP,
 };
 
 const PNG: &[u8] = include_bytes!("fixtures/alpha_rgba.png");
@@ -19,6 +20,8 @@ const ANIMATED_WEBP: &[u8] = include_bytes!("fixtures/animated.webp");
 const PNG_WITH_ICC: &[u8] = include_bytes!("fixtures/srgb_icc.png");
 const JPEG_WITH_ICC: &[u8] = include_bytes!("fixtures/srgb_icc.jpg");
 const PNG_16_BIT: &[u8] = include_bytes!("fixtures/gray16.png");
+const ANIMATED_GIF: &[u8] = include_bytes!("fixtures/animated.gif");
+const DISPOSAL_GIF: &[u8] = include_bytes!("fixtures/disposal.gif");
 const ANIMATED_PNG: &[u8] = include_bytes!("fixtures/animated.png");
 const APNG_OPS: &[u8] = include_bytes!("fixtures/animated_ops.png");
 const ICO_DIB: &[u8] = include_bytes!("fixtures/icon32.ico");
@@ -82,11 +85,13 @@ fn animated_webp_reports_frames_and_durations() {
 
 #[test]
 fn container_sniffing_matches_the_decoders() {
-  assert_eq!(Format::detect(PNG), Format::Png);  assert_eq!(Format::detect(JPEG), Format::Jpeg);
+  assert_eq!(Format::detect(PNG), Format::Png);
+  assert_eq!(Format::detect(JPEG), Format::Jpeg);
   assert_eq!(Format::detect(STILL_WEBP), Format::Webp);
+  assert_eq!(Format::detect(ANIMATED_GIF), Format::Gif);
 
   assert!(matches!(
-    ImageDecoder::open(b"GIF89a\x00\x00\x00"),
+    ImageDecoder::open(b"BM\x00\x00\x00"),
     Err(OpenError::Unsupported)
   ));
   assert!(matches!(ImageDecoder::open(b"\x89PNG\r\n\x1a\nrubbish"), Err(OpenError::Invalid(_))));
@@ -232,6 +237,102 @@ fn apng_composites_sub_rectangles_and_disposal() {
   assert_eq!(at(&pixels, 1, 1), vec![127, 255, 0, 255]);
 
   assert_eq!(decoder.frame_info(2).expect("frame info").duration_ms, 300);
+}
+
+#[test]
+fn gif_reports_frames_and_durations() {
+  let mut decoder = ImageDecoder::open(ANIMATED_GIF).expect("gif opens");
+  assert_eq!(decoder.info().width, 6);
+  assert_eq!(decoder.info().height, 6);
+  assert_eq!(decoder.info().frame_count, 3);
+  assert_eq!(decoder.info().loop_count, 0);
+  assert_eq!(decoder.info().format, FORMAT_GIF);
+
+  let durations: Vec<u32> = (0..3)
+    .map(|frame| {
+      let info = decoder.frame_info(frame).expect("frame info");
+      assert_eq!(info.width, 6);
+      assert_eq!(info.height, 6);
+      assert_eq!(info.dispose_to_background, 0);
+      assert_eq!(info.no_blend, 1);
+      info.duration_ms
+    })
+    .collect();
+  assert_eq!(durations, vec![100, 200, 50]);
+
+  let expected = [[255u8, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+  let mut pixels = vec![0u8; 6 * 6 * 4];
+  for frame in 0..3u32 {
+    decoder.decode(frame, &mut pixels, 24).expect("decodes");
+    assert_eq!(&pixels[0..4], &expected[frame as usize]);
+  }
+}
+
+#[test]
+fn gif_composites_disposal_and_transparency() {
+  // A red canvas, a green square that disposes to background, then a blue
+  // square. The second frame covers the whole canvas, so disposing it to
+  // background clears everything drawn before the third frame.
+  let mut decoder = ImageDecoder::open(DISPOSAL_GIF).expect("gif opens");
+  assert_eq!(decoder.info().frame_count, 3);
+  assert_eq!(decoder.info().has_alpha, 1);
+  assert_eq!(decoder.frame_info(2).expect("frame info").duration_ms, 300);
+
+  let mut pixels = vec![0u8; 4 * 4 * 4];
+  let at = |pixels: &Vec<u8>, x: usize, y: usize| {
+    pixels[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4].to_vec()
+  };
+
+  decoder.decode(0, &mut pixels, 16).expect("decodes");
+  assert_eq!(at(&pixels, 0, 0), vec![255, 0, 0, 255]);
+  assert_eq!(at(&pixels, 3, 3), vec![255, 0, 0, 255]);
+
+  decoder.decode(1, &mut pixels, 16).expect("decodes");
+  assert_eq!(at(&pixels, 1, 1), vec![0, 255, 0, 255]);
+  assert_eq!(at(&pixels, 0, 0), vec![255, 0, 0, 255]);
+
+  decoder.decode(2, &mut pixels, 16).expect("decodes");
+  assertEquals(&at(&pixels, 0, 0), &[0, 0, 255, 255]);
+  assertEquals(&at(&pixels, 1, 1), &[0, 0, 255, 255]);
+  // The second frame's rectangle was disposed to background, and that
+  // rectangle is the whole canvas.
+  assertEquals(&at(&pixels, 2, 1), &[0, 0, 0, 0]);
+  assertEquals(&at(&pixels, 2, 2), &[0, 0, 0, 0]);
+  assertEquals(&at(&pixels, 3, 1), &[0, 0, 0, 0]);
+  assertEquals(&at(&pixels, 0, 3), &[0, 0, 0, 0]);
+
+  // Seeking backwards rebuilds the animation from the start.
+  decoder.decode(1, &mut pixels, 16).expect("decodes");
+  assertEquals(&at(&pixels, 1, 1), &[0, 255, 0, 255]);
+  assertEquals(&at(&pixels, 2, 2), &[0, 255, 0, 255]);
+  assertEquals(&at(&pixels, 3, 3), &[255, 0, 0, 255]);
+}
+
+// Mirrors ImageDecoderTest.VerifyCodecRepeatCountsForGifAndWebPAreConsistent
+// WithLoopCounts, which asserts the engine reports a play count of two for both
+// fixtures.
+#[test]
+fn gif_loop_count_matches_the_webp_fixture() {
+  let gif = std::fs::read(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../lib/ui/fixtures/hello_loop_2.gif"
+  ))
+  .expect("gif fixture");
+  let webp = std::fs::read(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../lib/ui/fixtures/hello_loop_2.webp"
+  ))
+  .expect("webp fixture");
+
+  let gif_decoder = ImageDecoder::open(&gif).expect("gif opens");
+  let webp_decoder = ImageDecoder::open(&webp).expect("webp opens");
+  assert!(gif_decoder.info().frame_count > 1);
+  assert_eq!(gif_decoder.info().loop_count, 2);
+  assert_eq!(webp_decoder.info().loop_count, gif_decoder.info().loop_count);
+}
+
+fn assertEquals(actual: &[u8], expected: &[u8]) {
+  assert_eq!(actual, expected);
 }
 
 #[test]

@@ -92,8 +92,9 @@ void RegisterCodecsWithSkia() {
   // order Skia had them in.
   //
   // The codecs the engine replaced with the Rust ones in
-  // `//flutter/third_party/rust_image_codecs` are not compiled into Skia, so
-  // they are registered conditionally on Skia's own build defines.
+  // `//flutter/third_party/rust_image_codecs` (WebP, JPEG, PNG, GIF and ICO) are
+  // not compiled into Skia, so they are registered conditionally on Skia's own
+  // build defines.
 #if defined(SK_CODEC_DECODES_PNG)
   SkCodecs::Register(SkPngDecoder::Decoder());
 #endif
@@ -103,7 +104,9 @@ void RegisterCodecsWithSkia() {
 #if defined(SK_CODEC_DECODES_WEBP)
   SkCodecs::Register(SkWebpDecoder::Decoder());
 #endif
+#if defined(SK_CODEC_DECODES_GIF)
   SkCodecs::Register(SkGifDecoder::Decoder());
+#endif
   SkCodecs::Register(SkBmpDecoder::Decoder());
   SkCodecs::Register(SkWbmpDecoder::Decoder());
 #if defined(SK_CODEC_DECODES_ICO)

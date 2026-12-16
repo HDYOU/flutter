@@ -29,6 +29,10 @@ png = { version = "0.18.1", default-features = false }
 # CRC32 for the PNG chunks this crate synthesizes when it decodes APNG frames.
 crc32fast = "1"
 
+# Replaces the wuffs GIF decoder Skia ships, and with it the `wuffs` library
+# (`//flutter/third_party/wuffs`).
+rusty_gif = { version = "0.1.3", default-features = false, features = ["std"] }
+
 # Replaces the bundled libwebp (`//flutter/third_party/libwebp`).
 wpd = { git = "https://github.com/halidecx/wpd", rev = "32db2ea1759d2ebf05b6c38bc0d99d84b5876c17" }
 

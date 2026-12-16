@@ -10,11 +10,11 @@ import("$_skia_root/gn/toolchain/wasm.gni")
 import("$_skia_root/modules/pathops/pathops.gni")
 import("flutter_defines.gni")
 
-# The engine decodes WebP, JPEG, PNG and ICO with the Rust codecs in
+# The engine decodes WebP, JPEG, PNG, GIF and ICO with the Rust codecs in
 # //flutter/third_party/rust_image_codecs, and encodes PNG with them as well, so
-# libwebp, libjpeg-turbo and libpng are no longer built or linked. The optional
-# targets below keep their definitions so that flipping these back restores the
-# previous behaviour.
+# libwebp, libjpeg-turbo, libpng and wuffs (the GIF decoder) are no longer built
+# or linked. The optional targets below keep their definitions so that flipping
+# these back restores the previous behaviour.
 #
 # Web is excluded: `//flutter/third_party/rust_image_codecs` does not build for
 # a wasm target, and the web engine still gets these codecs from Skia.
@@ -25,6 +25,7 @@ if (!is_wasm) {
   skia_use_libpng_encode = false
   skia_use_libwebp_decode = false
   skia_use_libwebp_encode = false
+  skia_use_wuffs = false
 }
 
 if (is_fuchsia) {

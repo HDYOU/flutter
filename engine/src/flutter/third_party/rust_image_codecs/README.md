@@ -8,9 +8,10 @@ link, wired into the engine through `flutter::RustImageGenerator`:
 | WebP      | libwebp (`//flutter/third_party/libwebp`)        | [`wpd`](https://github.com/halidecx/wpd) |
 | JPEG      | libjpeg-turbo (`//flutter/third_party/libjpeg-turbo`) | `libjpeg-turbo-rs`                |
 | PNG       | libpng (`//flutter/third_party/libpng`)          | `image-png` (crate `png`), decode and encode |
+| GIF       | wuffs (`//flutter/third_party/wuffs`)            | [`rusty_gif`](https://github.com/Remade-With-Rust/rusty_gif) |
 | ICO       | libpng (via Skia's `SkIcoCodec`)                 | this crate                               |
 
-The three C libraries are no longer built or linked by the engine: the codec
+The C libraries are no longer built or linked by the engine: the codec
 switches in `//flutter/skia/BUILD.gn` are off, and the PNG encoder the engine
 still needs comes from here. The web build is the exception - it does not
 compile this crate and keeps the Skia codecs.
@@ -52,6 +53,12 @@ Behaviour worth knowing:
   Display P3 and other wide gamut images would be treated as sRGB.
 * JPEG: decoded straight to RGBA, so grayscale, CMYK and YCCK inputs all take
   the same path.
+* GIF: frames are composited here, so the caller gets the full canvas for every
+  frame. The frame rectangle, and the dispose and blend flags, are still
+  reported through `flutter_image_decoder_frame_info` the way Skia reported
+  them. Disposing to background clears the frame rectangle to transparent, and
+  the loop field is reported the way Skia reported it: the stored value plus
+  one, with zero meaning "loop forever".
 * WebP: frames are handed out **composited**, meaning every frame is the full
   canvas with the frame already blended in. The frame info therefore reports a
   full canvas rectangle that replaces its predecessor, and
@@ -64,7 +71,7 @@ Behaviour worth knowing:
 `FLUTTER_USE_RUST_IMAGE_CODECS` (defined by the GN config in `BUILD.gn`) turns
 the integration on. `flutter::ImageGeneratorRegistry` then installs
 `flutter::RustImageGenerator` above the Skia codecs; anything this library
-declines falls through to the previous decoder path, so GIF, BMP, WBMP, APNG and
+declines falls through to the previous decoder path, so BMP, WBMP, APNG and
 platform decoders are unaffected. `flutter::EncodeImageToPng` in
 `lib/ui/painting/image_png_encoder.{h,cc}` is the matching encoder hook.
 
@@ -82,11 +89,12 @@ the only `SkCodec` use left in `impeller/` is its playground test harness.
 ## What is left of the C libraries
 
 With `skia_use_libjpeg_turbo_decode`, `skia_use_libpng_decode`,
-`skia_use_libwebp_decode` and the matching encode switches turned off in
-`//flutter/skia/BUILD.gn`, libwebp, libjpeg-turbo and libpng are no longer
-compiled or linked into the engine - not even for PNG output, which now goes
-through `flutter::EncodeImageToPng`. The remaining Skia codecs for the formats
-the engine still relies on it for (GIF, BMP, WBMP) are registered on their own,
+`skia_use_libwebp_decode`, `skia_use_wuffs` and the matching encode switches
+turned off in `//flutter/skia/BUILD.gn`, libwebp, libjpeg-turbo, libpng and
+wuffs are no longer compiled or linked into the engine - not even for PNG
+output, which now goes through `flutter::EncodeImageToPng`. The remaining Skia
+codecs for the formats the engine still relies on it for (BMP, WBMP) are
+registered on their own,
 and the engine's registration of the removed ones is guarded by Skia's
 `SK_CODEC_DECODES_*` defines, so the same source builds either way.
 
@@ -111,7 +119,7 @@ GN target to a Rust target triple and copies the resulting `staticlib` into
 ## Dependencies and offline builds
 
 `wpd` is consumed from git at a pinned revision because it is not published on
-crates.io; `libjpeg-turbo-rs` and `png` come from crates.io.
+crates.io; `libjpeg-turbo-rs`, `png` and `rusty_gif` come from crates.io.
 
 The engine builds with network access disabled, so a release checkout vendors
 the dependency sources:

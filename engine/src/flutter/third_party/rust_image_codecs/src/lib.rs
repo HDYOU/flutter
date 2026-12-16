@@ -12,6 +12,7 @@
 //! * ICO: decoded here as well, because Skia's ICO codec is built on libpng.
 //! * APNG: decoded here as well, because the engine's APNG support drives
 //!   Skia's PNG codec directly.
+//! * GIF: [`rusty_gif`] replaces the wuffs decoder Skia ships.
 //!
 //! Everything is decoded to 8-bit, unpremultiplied RGBA. The C ABI in
 //! `include/flutter_image_codecs.h` is what `flutter::RustImageGenerator`
@@ -22,6 +23,7 @@
 
 mod apng_codec;
 mod format;
+mod gif_codec;
 mod ico_codec;
 mod jpeg_codec;
 mod png_codec;
@@ -39,6 +41,7 @@ pub const FORMAT_PNG: i32 = 1;
 pub const FORMAT_JPEG: i32 = 2;
 pub const FORMAT_WEBP: i32 = 3;
 pub const FORMAT_ICO: i32 = 4;
+pub const FORMAT_GIF: i32 = 5;
 
 /// Why an image could not be opened.
 #[derive(Debug)]
@@ -84,6 +87,7 @@ enum Image {
   Jpeg(jpeg_codec::JpegImage),
   Webp(webp_codec::WebpImage),
   Ico(ico_codec::IcoImage),
+  Gif(gif_codec::GifImage),
 }
 
 /// A decoder for one encoded image.
@@ -168,6 +172,19 @@ impl ImageDecoder {
         let icc = ico.icc.clone();
         (Image::Ico(ico), info, icc)
       },
+      Format::Gif => {
+        let gif = gif_codec::open(data)?;
+        let info = FlutterImageCodecInfo {
+          width: gif.width(),
+          height: gif.height(),
+          frame_count: gif.frame_count(),
+          loop_count: gif.loop_count,
+          has_alpha: i32::from(gif.has_alpha),
+          format: FORMAT_GIF,
+        };
+        // GIF carries no colour profile.
+        (Image::Gif(gif), info, Vec::new())
+      },
       Format::Unknown => return Err(OpenError::Unsupported),
     };
     Ok(ImageDecoder { image, info, icc })
@@ -202,6 +219,21 @@ impl ImageDecoder {
       Image::Apng(apng) => {
         let duration_ms = apng.frame_duration_ms(frame).ok_or_else(|| {
           format!("apng has no frame {frame}")
+        })?;
+        Ok(FlutterImageFrameInfo {
+          duration_ms,
+          pos_x: 0,
+          pos_y: 0,
+          width: self.info.width as i32,
+          height: self.info.height as i32,
+          dispose_to_background: 0,
+          no_blend: 1,
+          has_alpha: self.info.has_alpha,
+        })
+      },
+      Image::Gif(gif) => {
+        let duration_ms = gif.frame_duration_ms(frame).ok_or_else(|| {
+          format!("gif has no frame {frame}")
         })?;
         Ok(FlutterImageFrameInfo {
           duration_ms,
@@ -252,6 +284,7 @@ impl ImageDecoder {
       },
       Image::Webp(webp) => webp.decode_frame(frame, dst, row_bytes),
       Image::Apng(apng) => apng.decode_frame(frame, dst, row_bytes),
+      Image::Gif(gif) => gif.decode_frame(frame, dst, row_bytes),
       Image::Ico(ico) => {
         if frame != 0 {
           return Err(format!("still image has no frame {frame}"));

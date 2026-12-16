@@ -6,8 +6,8 @@
 #define FLUTTER_THIRD_PARTY_RUST_IMAGE_CODECS_INCLUDE_FLUTTER_IMAGE_CODECS_H_
 
 // C ABI of `//flutter/third_party/rust_image_codecs`, the memory safe
-// replacement for the libwebp, libjpeg-turbo and libpng decoders the engine
-// used to link. Pixels are always 8-bit RGBA, unpremultiplied, tightly packed
+// replacement for the libwebp, libjpeg-turbo, libpng and wuffs decoders the
+// engine used to link. Pixels are always 8-bit RGBA, unpremultiplied, tightly packed
 // per row (the caller chooses the row stride).
 //
 // Every entry point is panic free from the caller's point of view: a Rust
@@ -27,6 +27,7 @@ typedef enum {
   kFlutterImageFormatJpeg = 2,
   kFlutterImageFormatWebp = 3,
   kFlutterImageFormatIco = 4,
+  kFlutterImageFormatGif = 5,
 } FlutterImageFormat;
 
 typedef struct {

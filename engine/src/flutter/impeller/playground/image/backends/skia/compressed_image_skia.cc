@@ -58,8 +58,10 @@ DecompressedImage CompressedImageSkia::Decode() const {
   std::unique_ptr<SkCodec> codec;
   if (SkBmpDecoder::IsBmp(sk_data->bytes(), sk_data->size())) {
     codec = SkBmpDecoder::Decode(sk_data, nullptr);
+#if defined(SK_CODEC_DECODES_GIF)
   } else if (SkGifDecoder::IsGif(sk_data->bytes(), sk_data->size())) {
     codec = SkGifDecoder::Decode(sk_data, nullptr);
+#endif
 #if defined(SK_CODEC_DECODES_ICO)
   } else if (SkIcoDecoder::IsIco(sk_data->bytes(), sk_data->size())) {
     codec = SkIcoDecoder::Decode(sk_data, nullptr);

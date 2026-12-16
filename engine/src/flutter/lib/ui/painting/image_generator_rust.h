@@ -18,13 +18,13 @@
 
 namespace flutter {
 
-/// @brief  Decodes WebP, JPEG, PNG and ICO with the Rust decoders in
+/// @brief  Decodes WebP, JPEG, PNG, GIF and ICO with the Rust decoders in
 ///         `//flutter/third_party/rust_image_codecs` instead of the bundled
-///         libwebp, libjpeg-turbo and libpng.
+///         libwebp, libjpeg-turbo, libpng and wuffs.
 ///
 ///         ICO is handled here too, because Skia's ICO codec is built on libpng
 ///         and the engine no longer links it. Anything else those decoders
-///         decline (GIF, BMP, WBMP, animated PNG, ...) makes `MakeFromData`
+///         decline (BMP, WBMP, animated PNG, ...) makes `MakeFromData`
 ///         return null, which lets `ImageGeneratorRegistry` fall back to the
 ///         APNG generator, the Skia codecs or a platform decoder.
 ///
@@ -32,8 +32,8 @@ namespace flutter {
 ///         alpha type and colour type the caller asked for.
 class RustImageGenerator final : public ImageGenerator {
  public:
-  /// @brief  Builds a generator if `buffer` holds a WebP, JPEG, PNG or ICO
-  ///         image that the Rust decoders can handle.
+  /// @brief  Builds a generator if `buffer` holds a WebP, JPEG, PNG, GIF or
+  ///         ICO image that the Rust decoders can handle.
   /// @return A generator, or null to let another decoder try.
   static std::unique_ptr<ImageGenerator> MakeFromData(
       const sk_sp<SkData>& buffer);

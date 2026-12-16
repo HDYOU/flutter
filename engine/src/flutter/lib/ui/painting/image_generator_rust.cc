@@ -77,8 +77,8 @@ std::unique_ptr<ImageGenerator> RustImageGenerator::MakeFromData(
   FlutterImageDecoder* decoder =
       flutter_image_decoder_create(bytes, buffer->size(), &codec_info);
   if (decoder == nullptr) {
-    // An empty message means the container is simply not one of ours, e.g. a
-    // GIF or an animated PNG, and the remaining factories should handle it.
+    // An empty message means the container is simply not one of ours, e.g. an
+    // animated PNG, and the remaining factories should handle it.
     const char* message = flutter_image_codec_last_error();
     if (message != nullptr && message[0] != '\0') {
       LogDecoderError("Rust image decoder could not open image");

@@ -35,8 +35,8 @@ void RegisterSkiaCodecs() {
   // If we have data to back it up, we can order these by "frequency used in
   // the wild" for a very small performance bump, but for now we mirror the
   // order Skia had them in.
-  // WebP, JPEG, PNG and ICO are not compiled into Skia when the Rust codecs
-  // replaced them, so registration follows Skia's own build defines.
+  // WebP, JPEG, PNG, GIF and ICO are not compiled into Skia when the Rust
+  // codecs replaced them, so registration follows Skia's own build defines.
 #if defined(SK_CODEC_DECODES_PNG)
   SkCodecs::Register(SkPngDecoder::Decoder());
 #endif
@@ -46,7 +46,9 @@ void RegisterSkiaCodecs() {
 #if defined(SK_CODEC_DECODES_WEBP)
   SkCodecs::Register(SkWebpDecoder::Decoder());
 #endif
+#if defined(SK_CODEC_DECODES_GIF)
   SkCodecs::Register(SkGifDecoder::Decoder());
+#endif
   SkCodecs::Register(SkBmpDecoder::Decoder());
   SkCodecs::Register(SkWbmpDecoder::Decoder());
 #if defined(SK_CODEC_DECODES_ICO)
