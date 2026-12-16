@@ -60,14 +60,22 @@ DecompressedImage CompressedImageSkia::Decode() const {
     codec = SkBmpDecoder::Decode(sk_data, nullptr);
   } else if (SkGifDecoder::IsGif(sk_data->bytes(), sk_data->size())) {
     codec = SkGifDecoder::Decode(sk_data, nullptr);
+#if defined(SK_CODEC_DECODES_ICO)
   } else if (SkIcoDecoder::IsIco(sk_data->bytes(), sk_data->size())) {
     codec = SkIcoDecoder::Decode(sk_data, nullptr);
+#endif
+#if defined(SK_CODEC_DECODES_JPEG)
   } else if (SkJpegDecoder::IsJpeg(sk_data->bytes(), sk_data->size())) {
     codec = SkJpegDecoder::Decode(sk_data, nullptr);
+#endif
+#if defined(SK_CODEC_DECODES_PNG)
   } else if (SkPngDecoder::IsPng(sk_data->bytes(), sk_data->size())) {
     codec = SkPngDecoder::Decode(sk_data, nullptr);
+#endif
+#if defined(SK_CODEC_DECODES_WEBP)
   } else if (SkWebpDecoder::IsWebp(sk_data->bytes(), sk_data->size())) {
     codec = SkWebpDecoder::Decode(sk_data, nullptr);
+#endif
   } else if (SkWbmpDecoder::IsWbmp(sk_data->bytes(), sk_data->size())) {
     codec = SkWbmpDecoder::Decode(sk_data, nullptr);
   }

@@ -36,13 +36,10 @@ pub fn open(data: &[u8]) -> Result<PngImage, OpenError> {
     if info.animation_control.is_some() || info.frame_control.is_some() {
       return Err(OpenError::Unsupported);
     }
-    if info.bit_depth == BitDepth::Sixteen {
-      // 16-bit PNGs are the usual carrier of extended range content; Skia
-      // hands them to the engine as F16 so Impeller can render them without
-      // clipping. Downgrading them to 8 bits here would silently lose that, so
-      // decline and let the caller fall back.
-      return Err(OpenError::Unsupported);
-    }
+    // `normalize_to_color8` strips 16-bit samples down to eight, which is the
+    // only depth this crate's ABI carries. Skia would hand such an image to the
+    // engine as F16 when it holds extended range content; that is the one place
+    // where the replacement is slightly lossier than what it replaced.
     let has_alpha = match info.color_type {
       ColorType::GrayscaleAlpha | ColorType::Rgba => true,
       _ => info.trns.is_some(),

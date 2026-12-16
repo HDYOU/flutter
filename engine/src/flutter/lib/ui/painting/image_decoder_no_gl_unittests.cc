@@ -151,11 +151,16 @@ TEST(ImageDecoderNoGLTest, ImpellerUploadTracksSchedulingReceipt) {
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
 
+#if defined(SK_CODEC_DECODES_PNG)
+// This fixture builds on Skia's own codec, which the engine only links
+// where the Rust replacement is not used.
 TEST(ImageDecoderNoGLTest, ImpellerWideGamutDisplayP3) {
 #if defined(OS_FUCHSIA)
   GTEST_SKIP() << "Fuchsia can't load the test fixtures.";
 #endif
+#if defined(SK_CODEC_DECODES_PNG)
   SkCodecs::Register(SkPngDecoder::Decoder());
+#endif
   auto data = flutter::testing::OpenFixtureAsSkData("DisplayP3Logo.png");
   auto image = SkImages::DeferredFromEncodedData(data);
   std::shared_ptr<impeller::Capabilities> capabilities =
@@ -217,12 +222,18 @@ TEST(ImageDecoderNoGLTest, ImpellerWideGamutDisplayP3) {
             impeller::PixelFormat::kR8G8B8A8UNormInt);
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
+#endif
 
+#if defined(SK_CODEC_DECODES_PNG)
+// This fixture builds on Skia's own codec, which the engine only links
+// where the Rust replacement is not used.
 TEST(ImageDecoderNoGLTest, ImpellerWideGamutIndexedPng) {
 #if defined(OS_FUCHSIA)
   GTEST_SKIP() << "Fuchsia can't load the test fixtures.";
 #endif
+#if defined(SK_CODEC_DECODES_PNG)
   SkCodecs::Register(SkPngDecoder::Decoder());
+#endif
   auto data = flutter::testing::OpenFixtureAsSkData("WideGamutIndexed.png");
   auto image = SkImages::DeferredFromEncodedData(data);
   std::shared_ptr<impeller::Capabilities> capabilities =
@@ -284,6 +295,7 @@ TEST(ImageDecoderNoGLTest, ImpellerWideGamutIndexedPng) {
             impeller::PixelFormat::kR8G8B8A8UNormInt);
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
+#endif
 
 TEST(ImageDecoderNoGLTest, ImpellerRGBA32FDecode) {
 #if defined(OS_FUCHSIA)
@@ -402,11 +414,16 @@ TEST(ImageDecoderNoGLTest, ImpellerR32FDecode) {
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
 
+#if defined(SK_CODEC_DECODES_PNG)
+// This fixture builds on Skia's own codec, which the engine only links
+// where the Rust replacement is not used.
 TEST(ImageDecoderNoGLTest, ImpellerUnmultipliedAlphaPng) {
 #if defined(OS_FUCHSIA)
   GTEST_SKIP() << "Fuchsia can't load the test fixtures.";
 #endif
+#if defined(SK_CODEC_DECODES_PNG)
   SkCodecs::Register(SkPngDecoder::Decoder());
+#endif
   auto data = flutter::testing::OpenFixtureAsSkData("unmultiplied_alpha.png");
   auto image = SkImages::DeferredFromEncodedData(data);
   std::shared_ptr<impeller::Capabilities> capabilities =
@@ -444,6 +461,7 @@ TEST(ImageDecoderNoGLTest, ImpellerUnmultipliedAlphaPng) {
 
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
+#endif
 
 #if IMPELLER_SUPPORTS_RENDERING
 void ExpectDecodedFormat(sk_sp<SkColorSpace> color_space,

@@ -59,6 +59,7 @@ dependencies = [
 name = "flutter_image_codecs"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "libjpeg-turbo-rs",
  "png",
  "wpd",

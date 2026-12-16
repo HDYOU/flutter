@@ -7,13 +7,13 @@
 #include <limits>
 #include <utility>
 
+#include "flutter/lib/ui/painting/image_png_encoder.h"
 #include "flutter/shell/platform/embedder/tests/embedder_test_backingstore_producer.h"
 #include "flutter/shell/platform/embedder/tests/embedder_unittests_util.h"
 
 #include "third_party/skia/include/core/SkImage.h"
 #include "third_party/skia/include/core/SkRecorder.h"
 #include "third_party/skia/include/core/SkSurface.h"
-#include "third_party/skia/include/encode/SkPngEncoder.h"
 #include "third_party/skia/include/gpu/ganesh/SkSurfaceGanesh.h"
 
 namespace flutter {
@@ -164,7 +164,7 @@ bool WriteImageToDisk(const fml::UniqueFD& directory,
     return false;
   }
 
-  auto data = SkPngEncoder::Encode(nullptr, image.get(), {});
+  auto data = EncodeImageToPng(image);
 
   if (!data) {
     return false;

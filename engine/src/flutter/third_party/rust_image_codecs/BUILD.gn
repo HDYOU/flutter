@@ -2,13 +2,14 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-# Memory safe WebP, JPEG and PNG decoding, replacing the bundled libwebp,
-# libjpeg-turbo and libpng decoders. See README.md.
+# Memory safe WebP, JPEG, PNG and ICO decoding plus PNG encoding, replacing the
+# bundled libwebp, libjpeg-turbo and libpng. See README.md.
 
 declare_args() {
-  # Decode WebP, JPEG and PNG with the Rust codecs in this directory instead of
-  # the bundled C libraries. Ignored where no Rust target maps to the GN
-  # toolchain (the web build, where images are decoded by the browser).
+  # Decode WebP, JPEG, PNG and ICO with the Rust codecs in this directory
+  # instead of the bundled C libraries, and encode PNG with them as well.
+  # Ignored where no Rust target maps to the GN toolchain (the web build, where
+  # Skia still provides the codecs).
   flutter_use_rust_image_codecs = true
 }
 

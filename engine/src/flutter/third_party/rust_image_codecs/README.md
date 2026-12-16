@@ -7,7 +7,13 @@ link, wired into the engine through `flutter::RustImageGenerator`:
 | --------- | ------------------------------------- | --------------------------------------- |
 | WebP      | libwebp (`//flutter/third_party/libwebp`)        | [`wpd`](https://github.com/halidecx/wpd) |
 | JPEG      | libjpeg-turbo (`//flutter/third_party/libjpeg-turbo`) | `libjpeg-turbo-rs`                |
-| PNG       | libpng (`//flutter/third_party/libpng`)          | `image-png` (crate `png`)                |
+| PNG       | libpng (`//flutter/third_party/libpng`)          | `image-png` (crate `png`), decode and encode |
+| ICO       | libpng (via Skia's `SkIcoCodec`)                 | this crate                               |
+
+The three C libraries are no longer built or linked by the engine: the codec
+switches in `//flutter/skia/BUILD.gn` are off, and the PNG encoder the engine
+still needs comes from here. The web build is the exception - it does not
+compile this crate and keeps the Skia codecs.
 
 ## What it does
 
@@ -24,9 +30,21 @@ Behaviour worth knowing:
   returns `NULL` with an empty error message) so that the engine's existing
   `flutter::APNGImageGenerator`, which owns the APNG disposal and blending
   logic, keeps handling them.
-* PNG: 16-bit images are declined for the same reason. Skia hands them to the
-  engine as `F16` so extended range content is not clipped; decoding them to
-  eight bits per channel here would silently narrow them.
+* PNG: 16-bit images are narrowed to eight bits per channel, because that is
+  what this crate's ABI carries. Skia would hand them to the engine as `F16` so
+  extended range content is not clipped, which makes this the one place where
+  the replacement is lossier than what it replaced.
+* APNG: frames are demuxed and composited here, each frame of `fdAT` payload
+  wrapped in a minimal PNG and decoded by the PNG decoder above. The engine
+  used to drive Skia's PNG codec from `flutter::APNGImageGenerator`, which is
+  now only used by the web build.
+* ICO: the largest directory entry is decoded, either as an embedded PNG or as
+  a DIB with its 1-bit AND mask. Skia exposed every entry as a frame, but icons
+  are scaled by the engine anyway so a single frame is enough.
+* PNG encoding: `flutter_image_codec_encode_png` takes unpremultiplied 8-bit
+  RGBA and writes an RGBA colour type image, which is what `SkPngEncoder` used
+  to produce for `Image.toByteData(format: png)` and the rasterizer's picture
+  serialisation.
 * Colour profiles: an embedded ICC profile is passed through to the caller
   (`flutter_image_decoder_icc_profile`) and attached to the decoded image's
   `SkImageInfo` by `flutter::RustImageGenerator`. Impeller reads that colour
@@ -46,8 +64,9 @@ Behaviour worth knowing:
 `FLUTTER_USE_RUST_IMAGE_CODECS` (defined by the GN config in `BUILD.gn`) turns
 the integration on. `flutter::ImageGeneratorRegistry` then installs
 `flutter::RustImageGenerator` above the Skia codecs; anything this library
-declines falls through to the previous decoder path, so GIF, BMP, WBMP, ICO,
-APNG and platform decoders are unaffected.
+declines falls through to the previous decoder path, so GIF, BMP, WBMP, APNG and
+platform decoders are unaffected. `flutter::EncodeImageToPng` in
+`lib/ui/painting/image_png_encoder.{h,cc}` is the matching encoder hook.
 
 ## Both rendering backends
 
@@ -59,6 +78,24 @@ asks `ImageGeneratorRegistry` for a generator and then calls `GetInfo`,
 invoking an `SkCodec` itself. Registering `flutter::RustImageGenerator` above
 the Skia codecs therefore covers the Impeller backend as well as the Skia one;
 the only `SkCodec` use left in `impeller/` is its playground test harness.
+
+## What is left of the C libraries
+
+With `skia_use_libjpeg_turbo_decode`, `skia_use_libpng_decode`,
+`skia_use_libwebp_decode` and the matching encode switches turned off in
+`//flutter/skia/BUILD.gn`, libwebp, libjpeg-turbo and libpng are no longer
+compiled or linked into the engine - not even for PNG output, which now goes
+through `flutter::EncodeImageToPng`. The remaining Skia codecs for the formats
+the engine still relies on it for (GIF, BMP, WBMP) are registered on their own,
+and the engine's registration of the removed ones is guarded by Skia's
+`SK_CODEC_DECODES_*` defines, so the same source builds either way.
+
+The web build is the exception: `rust_image_codecs` has no wasm target, so web
+keeps the Skia codecs and the `APNGImageGenerator`.
+
+Because those codecs are gone on native, the engine unit tests that build their
+fixtures by calling `SkPngDecoder`/`SkJpegDecoder` directly are compiled out
+there; the equivalent coverage lives in this crate's tests.
 
 ## Building stand alone
 

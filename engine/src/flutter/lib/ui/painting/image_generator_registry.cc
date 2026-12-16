@@ -21,9 +21,10 @@
 #include "third_party/skia/include/ports/SkImageGeneratorWIC.h"
 #endif
 
-#include "image_generator_apng.h"
 #if defined(FLUTTER_USE_RUST_IMAGE_CODECS)
 #include "image_generator_rust.h"
+#else
+#include "image_generator_apng.h"
 #endif
 
 #include <mutex>
@@ -34,13 +35,23 @@ void RegisterSkiaCodecs() {
   // If we have data to back it up, we can order these by "frequency used in
   // the wild" for a very small performance bump, but for now we mirror the
   // order Skia had them in.
+  // WebP, JPEG, PNG and ICO are not compiled into Skia when the Rust codecs
+  // replaced them, so registration follows Skia's own build defines.
+#if defined(SK_CODEC_DECODES_PNG)
   SkCodecs::Register(SkPngDecoder::Decoder());
+#endif
+#if defined(SK_CODEC_DECODES_JPEG)
   SkCodecs::Register(SkJpegDecoder::Decoder());
+#endif
+#if defined(SK_CODEC_DECODES_WEBP)
   SkCodecs::Register(SkWebpDecoder::Decoder());
+#endif
   SkCodecs::Register(SkGifDecoder::Decoder());
   SkCodecs::Register(SkBmpDecoder::Decoder());
   SkCodecs::Register(SkWbmpDecoder::Decoder());
+#if defined(SK_CODEC_DECODES_ICO)
   SkCodecs::Register(SkIcoDecoder::Decoder());
+#endif
 }
 
 }  // namespace
@@ -48,23 +59,26 @@ void RegisterSkiaCodecs() {
 namespace flutter {
 
 ImageGeneratorRegistry::ImageGeneratorRegistry() : weak_factory_(this) {
-  AddFactory(
-      [](sk_sp<SkData> buffer) {
-        return APNGImageGenerator::MakeFromData(std::move(buffer));
-      },
-      0);
-
 #if defined(FLUTTER_USE_RUST_IMAGE_CODECS)
-  // WebP, JPEG and PNG come from the Rust decoders in
+  // WebP, JPEG, PNG, ICO and animated PNG come from the Rust decoders in
   // `//flutter/third_party/rust_image_codecs`, which replace libwebp,
-  // libjpeg-turbo and libpng. Higher priority than the Skia codecs below; the
-  // animated PNGs this factory declines are picked up by the APNG generator
-  // registered above.
+  // libjpeg-turbo and libpng. Higher priority than the Skia codecs below;
+  // anything this factory declines is offered to the Skia codecs and the
+  // platform decoders after it.
   AddFactory(
       [](sk_sp<SkData> buffer) {
         return RustImageGenerator::MakeFromData(std::move(buffer));
       },
       1);
+#else
+  // `APNGImageGenerator` decodes frames with Skia's PNG codec, so it is only
+  // usable where libpng is still linked; the Rust generator handles animated
+  // PNGs otherwise.
+  AddFactory(
+      [](sk_sp<SkData> buffer) {
+        return APNGImageGenerator::MakeFromData(std::move(buffer));
+      },
+      0);
 #endif
 
   static std::once_flag register_skia_codecs;

@@ -26,6 +26,9 @@ libjpeg-turbo-rs = { version = "0.10.2", default-features = false, features = [
 # `image-png` project (https://github.com/image-rs/image-png).
 png = { version = "0.18.1", default-features = false }
 
+# CRC32 for the PNG chunks this crate synthesizes when it decodes APNG frames.
+crc32fast = "1"
+
 # Replaces the bundled libwebp (`//flutter/third_party/libwebp`).
 wpd = { git = "https://github.com/halidecx/wpd", rev = "32db2ea1759d2ebf05b6c38bc0d99d84b5876c17" }
 

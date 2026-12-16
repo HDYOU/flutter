@@ -26,6 +26,7 @@ typedef enum {
   kFlutterImageFormatPng = 1,
   kFlutterImageFormatJpeg = 2,
   kFlutterImageFormatWebp = 3,
+  kFlutterImageFormatIco = 4,
 } FlutterImageFormat;
 
 typedef struct {
@@ -86,6 +87,19 @@ int32_t flutter_image_decoder_decode(FlutterImageDecoder* decoder,
                                      uint8_t* dst,
                                      size_t dst_len,
                                      size_t row_bytes);
+
+// Encodes `width` x `height` 8-bit, unpremultiplied RGBA pixels as a PNG.
+// `row_bytes` must be at least `width * 4`; extra bytes per row are padding and
+// are dropped. Returns a buffer of `*out_len` bytes that must be released with
+// `flutter_image_codec_free_buffer`, or NULL on failure.
+uint8_t* flutter_image_codec_encode_png(const uint8_t* pixels,
+                                        uint32_t width,
+                                        uint32_t height,
+                                        size_t row_bytes,
+                                        size_t* out_len);
+
+// Releases a buffer returned by `flutter_image_codec_encode_png`.
+void flutter_image_codec_free_buffer(uint8_t* data, size_t len);
 
 // A message describing the most recent failure on the calling thread. The
 // pointer stays valid until the next call on that thread. Never NULL.

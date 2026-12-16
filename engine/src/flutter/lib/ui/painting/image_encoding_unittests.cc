@@ -2,9 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include "png.h"
-
 #include "flutter/lib/ui/painting/image_encoding.h"
+#include "flutter_image_codecs.h"
 #include "flutter/lib/ui/painting/image_encoding_impl.h"
 
 #include "flutter/common/task_runners.h"
@@ -692,78 +691,35 @@ TEST(ImageEncodingImpellerTest, PngEncoding10XR) {
 }
 
 namespace {
-struct PngMemoryReader {
-  const uint8_t* data;
-  size_t offset;
-  size_t size;
-};
 
-void PngMemoryRead(png_structp png_ptr,
-                   png_bytep out_bytes,
-                   png_size_t byte_count_to_read) {
-  PngMemoryReader* memory_reader =
-      reinterpret_cast<PngMemoryReader*>(png_get_io_ptr(png_ptr));
-  if (memory_reader->offset + byte_count_to_read > memory_reader->size) {
-    png_error(png_ptr, "Read error in PngMemoryRead");
-  }
-  memcpy(out_bytes, memory_reader->data + memory_reader->offset,
-         byte_count_to_read);
-  memory_reader->offset += byte_count_to_read;
-}
-
+// Decodes the PNG produced by the encoder so that the tests can inspect its
+// pixels. This goes through the same Rust decoders the engine uses, which keeps
+// libpng out of the build entirely.
 absl::StatusOr<std::vector<uint32_t>> ReadPngFromMemory(const uint8_t* png_data,
                                                         size_t png_size) {
-  png_structp png =
-      png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
-  if (!png) {
-    return absl::Status(absl::StatusCode::kAborted, "unknown");
+  FlutterImageCodecInfo info = {};
+  FlutterImageDecoder* decoder =
+      flutter_image_decoder_create(png_data, png_size, &info);
+  if (decoder == nullptr) {
+    return absl::Status(absl::StatusCode::kAborted, "could not open PNG");
+  }
+  fml::ScopedCleanupClosure decoder_cleanup(
+      [&decoder]() { flutter_image_decoder_destroy(decoder); });
+
+  if (info.width == 0 || info.height == 0) {
+    return absl::Status(absl::StatusCode::kAborted, "empty PNG");
   }
 
-  png_infop info = png_create_info_struct(png);
-  if (!info) {
-    png_destroy_read_struct(&png, nullptr, nullptr);
-    return absl::Status(absl::StatusCode::kAborted, "unknown");
+  const size_t row_bytes = static_cast<size_t>(info.width) * 4;
+  std::vector<uint32_t> result(static_cast<size_t>(info.width) * info.height);
+  if (flutter_image_decoder_decode(
+          decoder, 0, reinterpret_cast<uint8_t*>(result.data()),
+          row_bytes * info.height, row_bytes) != 0) {
+    return absl::Status(absl::StatusCode::kAborted, "could not decode PNG");
   }
-
-  fml::ScopedCleanupClosure png_cleanup(
-      [&png, &info]() { png_destroy_read_struct(&png, &info, nullptr); });
-
-  if (setjmp(png_jmpbuf(png))) {
-    return absl::Status(absl::StatusCode::kAborted, "unknown");
-  }
-
-  PngMemoryReader memory_reader = {
-      .data = png_data, .offset = 0, .size = png_size};
-  png_set_read_fn(png, &memory_reader, PngMemoryRead);
-
-  png_read_info(png, info);
-
-  int width = png_get_image_width(png, info);
-  int height = png_get_image_height(png, info);
-  png_byte color_type = png_get_color_type(png, info);
-  png_byte bit_depth = png_get_bit_depth(png, info);
-
-  if (bit_depth == 16) {
-    png_set_strip_16(png);
-  }
-  if (color_type == PNG_COLOR_TYPE_PALETTE) {
-    png_set_palette_to_rgb(png);
-  }
-
-  png_read_update_info(png, info);
-  std::vector<uint32_t> result(width * height);
-  std::vector<png_bytep> row_pointers;
-  row_pointers.reserve(height);
-
-  for (int i = 0; i < height; ++i) {
-    row_pointers.push_back(
-        reinterpret_cast<png_bytep>(result.data() + i * width));
-  }
-
-  png_read_image(png, row_pointers.data());
-
   return result;
 }
+
 }  // namespace
 
 TEST(ImageEncodingImpellerTest, PngEncodingBGRA10XR) {

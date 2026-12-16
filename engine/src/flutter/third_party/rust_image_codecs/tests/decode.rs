@@ -7,8 +7,9 @@
 use flutter_image_codecs::{
   decode_rgba, flutter_image_codec_detect, flutter_image_decoder_create,
   flutter_image_decoder_decode, flutter_image_decoder_destroy,
+  flutter_image_codec_encode_png, flutter_image_codec_free_buffer,
   flutter_image_decoder_frame_info, flutter_image_decoder_icc_profile, Format,
-  ImageDecoder, OpenError, FORMAT_JPEG, FORMAT_PNG, FORMAT_WEBP,
+  ImageDecoder, OpenError, FORMAT_ICO, FORMAT_JPEG, FORMAT_PNG, FORMAT_WEBP,
 };
 
 const PNG: &[u8] = include_bytes!("fixtures/alpha_rgba.png");
@@ -18,6 +19,10 @@ const ANIMATED_WEBP: &[u8] = include_bytes!("fixtures/animated.webp");
 const PNG_WITH_ICC: &[u8] = include_bytes!("fixtures/srgb_icc.png");
 const JPEG_WITH_ICC: &[u8] = include_bytes!("fixtures/srgb_icc.jpg");
 const PNG_16_BIT: &[u8] = include_bytes!("fixtures/gray16.png");
+const ANIMATED_PNG: &[u8] = include_bytes!("fixtures/animated.png");
+const APNG_OPS: &[u8] = include_bytes!("fixtures/animated_ops.png");
+const ICO_DIB: &[u8] = include_bytes!("fixtures/icon32.ico");
+const ICO_PNG: &[u8] = include_bytes!("fixtures/icon256.ico");
 
 #[test]
 fn png_decodes_to_rgba() {
@@ -119,10 +124,148 @@ fn embedded_color_profiles_are_exposed() {
 }
 
 #[test]
-fn sixteen_bit_pngs_are_declined() {
-  // Skia decodes these to F16 so extended range content is not clipped; the
-  // 8-bit path here must not silently take over.
-  assert!(matches!(ImageDecoder::open(PNG_16_BIT), Err(OpenError::Unsupported)));
+fn sixteen_bit_pngs_are_narrowed_to_eight_bits() {
+  // The ABI carries eight bits per channel, so 16-bit samples are stripped to
+  // their high byte. Skia would hand the engine F16 for these; that is the one
+  // place where this replacement is lossier, and it must still decode.
+  let mut decoder = ImageDecoder::open(PNG_16_BIT).expect("16-bit png opens");
+  assert_eq!(decoder.info().width, 4);
+  assert_eq!(decoder.info().height, 3);
+  let mut pixels = vec![0u8; 4 * 3 * 4];
+  decoder.decode(0, &mut pixels, 16).expect("decodes");
+  // 40000 >> 8 == 156.
+  assert_eq!(&pixels[0..4], &[156, 156, 156, 255]);
+}
+
+#[test]
+fn icons_decode_from_dib_and_png_entries() {
+  // A DIB entry: opaque red field, a green square, and a transparent hole that
+  // only the AND mask can express.
+  let mut dib = ImageDecoder::open(ICO_DIB).expect("dib icon opens");
+  assert_eq!(dib.info().width, 32);
+  assert_eq!(dib.info().height, 32);
+  assert_eq!(dib.info().format, FORMAT_ICO);
+  assert_eq!(dib.info().has_alpha, 1);
+  let mut pixels = vec![0u8; 32 * 32 * 4];
+  dib.decode(0, &mut pixels, 32 * 4).expect("decodes");
+  let at = |x: usize, y: usize| &pixels[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4];
+  assert_eq!(at(0, 0), &[255, 0, 0, 255]);
+  assert_eq!(at(10, 10), &[0, 255, 0, 255]);
+  assert_eq!(at(16, 16), &[0, 0, 0, 0]);
+
+  // A PNG entry inside the container takes the PNG path.
+  let mut png = ImageDecoder::open(ICO_PNG).expect("png icon opens");
+  assert_eq!(png.info().width, 256);
+  assert_eq!(png.info().height, 256);
+  let mut pixels = vec![0u8; 256 * 256 * 4];
+  png.decode(0, &mut pixels, 256 * 4).expect("decodes");
+  assert_eq!(&pixels[0..4], &[10, 20, 30, 255]);
+}
+
+#[test]
+fn animated_png_reports_frames_and_durations() {
+  let mut decoder = ImageDecoder::open(ANIMATED_PNG).expect("apng opens");
+  assert_eq!(decoder.info().width, 6);
+  assert_eq!(decoder.info().height, 6);
+  assert_eq!(decoder.info().frame_count, 3);
+  // A loop count of zero means "forever".
+  assert_eq!(decoder.info().loop_count, 0);
+  assert_eq!(decoder.info().format, FORMAT_PNG);
+
+  for (frame, colour) in [0u32, 1, 2].iter().enumerate().map(|(i, f)| (*f, i)) {
+    let _ = (frame, colour);
+  }
+  let durations: Vec<u32> = (0..3)
+    .map(|frame| {
+      let info = decoder.frame_info(frame).expect("frame info");
+      assert_eq!(info.width, 6);
+      assert_eq!(info.height, 6);
+      // The engine must replace the canvas rather than blend onto it.
+      assert_eq!(info.dispose_to_background, 0);
+      assert_eq!(info.no_blend, 1);
+      info.duration_ms
+    })
+    .collect();
+  assert_eq!(durations, vec![100, 200, 50]);
+
+  let expected = [[255u8, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+  let mut pixels = vec![0u8; 6 * 6 * 4];
+  for frame in 0..3u32 {
+    decoder.decode(frame, &mut pixels, 24).expect("decodes");
+    assert_eq!(&pixels[0..4], &expected[frame as usize]);
+  }
+}
+
+#[test]
+fn apng_composites_sub_rectangles_and_disposal() {
+  // Four frames: a red canvas, a half transparent green square blended on top,
+  // a blue square that disposes to background, then a white square.
+  let mut decoder = ImageDecoder::open(APNG_OPS).expect("apng opens");
+  assert_eq!(decoder.info().frame_count, 4);
+  assert_eq!(decoder.info().has_alpha, 1);
+
+  let mut pixels = vec![0u8; 4 * 4 * 4];
+  let at = |pixels: &Vec<u8>, x: usize, y: usize| {
+    pixels[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4].to_vec()
+  };
+
+  decoder.decode(0, &mut pixels, 16).expect("decodes");
+  assert_eq!(at(&pixels, 0, 0), vec![255, 0, 0, 255]);
+
+  decoder.decode(1, &mut pixels, 16).expect("decodes");
+  assert_eq!(at(&pixels, 1, 1), vec![127, 255, 0, 255]);
+  assert_eq!(at(&pixels, 0, 0), vec![255, 0, 0, 255]);
+
+  decoder.decode(2, &mut pixels, 16).expect("decodes");
+  assert_eq!(at(&pixels, 3, 3), vec![0, 0, 255, 255]);
+  assert_eq!(at(&pixels, 1, 1), vec![127, 255, 0, 255]);
+
+  // Frame 2 disposes to background, so the blue square is gone in frame 3.
+  decoder.decode(3, &mut pixels, 16).expect("decodes");
+  assert_eq!(at(&pixels, 0, 0), vec![255, 255, 255, 255]);
+  assert_eq!(at(&pixels, 3, 3), vec![0, 0, 0, 0]);
+  assert_eq!(at(&pixels, 2, 1), vec![127, 255, 0, 255]);
+
+  // A frame before the current one rewinds and composites again.
+  decoder.decode(1, &mut pixels, 16).expect("decodes");
+  assert_eq!(at(&pixels, 3, 3), vec![255, 0, 0, 255]);
+  assert_eq!(at(&pixels, 1, 1), vec![127, 255, 0, 255]);
+
+  assert_eq!(decoder.frame_info(2).expect("frame info").duration_ms, 300);
+}
+
+#[test]
+fn png_encoding_round_trips() {
+  // 3x2: opaque red, half transparent green, transparent black, then white.
+  let pixels: [u8; 24] = [
+    255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 0, 0, //
+    255, 255, 255, 255, 0, 0, 255, 255, 9, 8, 7, 42,
+  ];
+  let encoded = decode_png(png_encode_pixels(&pixels, 3, 2)).expect("round trips");
+  assert_eq!(encoded, pixels);
+}
+
+/// Encode through the C ABI, returning the PNG bytes.
+fn png_encode_pixels(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
+  let row_bytes = width as usize * 4;
+  let mut len = 0usize;
+  let data = unsafe {
+    flutter_image_codec_encode_png(rgba.as_ptr(), width, height, row_bytes, &mut len)
+  };
+  assert!(!data.is_null(), "encoding failed");
+  let bytes = unsafe { std::slice::from_raw_parts(data, len) }.to_vec();
+  unsafe { flutter_image_codec_free_buffer(data, len) };
+  bytes
+}
+
+/// Decode a PNG with this crate, asserting the pixels match `rgba`.
+fn decode_png(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+  let mut decoder = ImageDecoder::open(&bytes).map_err(|error| format!("{error:?}"))?;
+  let info = decoder.info();
+  let row_bytes = info.width as usize * 4;
+  let mut pixels = vec![0u8; row_bytes * info.height as usize];
+  decoder.decode(0, &mut pixels, row_bytes)?;
+  Ok(pixels)
 }
 
 #[test]

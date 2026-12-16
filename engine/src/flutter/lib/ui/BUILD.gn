@@ -84,6 +84,8 @@ source_set("ui") {
     "painting/image_generator_registry.h",
     "painting/image_generator_rust.cc",
     "painting/image_generator_rust.h",
+    "painting/image_png_encoder.cc",
+    "painting/image_png_encoder.h",
     "painting/image_shader.cc",
     "painting/image_shader.h",
     "painting/immutable_buffer.cc",
@@ -275,7 +277,6 @@ if (enable_unittests) {
       "painting/image_decoder_no_gl_unittests.h",
       "painting/image_dispose_unittests.cc",
       "painting/image_encoding_unittests.cc",
-      "painting/image_generator_apng_unittests.cc",
       "painting/image_generator_registry_unittests.cc",
       "painting/paint_unittests.cc",
       "painting/path_unittests.cc",
@@ -302,9 +303,15 @@ if (enable_unittests) {
       "//flutter/testing",
       "//flutter/testing:dart",
       "//flutter/testing:fixture_test",
-      "//flutter/third_party/libpng",
       "//flutter/third_party/tonic",
     ]
+
+    # `APNGImageGenerator` decodes frames with Skia's PNG codec, which the
+    # engine only builds for web; native builds decode animated PNGs with the
+    # Rust codecs in //flutter/third_party/rust_image_codecs instead.
+    if (is_wasm) {
+      sources += [ "painting/image_generator_apng_unittests.cc" ]
+    }
 
     # TODO(https://github.com/flutter/flutter/issues/63837): This test is hard-coded to use a TestGLSurface so it cannot run on fuchsia.
     if (shell_enable_gl) {

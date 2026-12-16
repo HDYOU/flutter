@@ -7,7 +7,11 @@
 //!
 //! * WebP: [`wpd`](https://github.com/halidecx/wpd) replaces libwebp.
 //! * JPEG: `libjpeg-turbo-rs` replaces libjpeg-turbo.
-//! * PNG: the `image-png` crate (`png` on crates.io) replaces libpng.
+//! * PNG: the `image-png` crate (`png` on crates.io) replaces libpng, both for
+//!   decoding and for the encoding the engine still needs.
+//! * ICO: decoded here as well, because Skia's ICO codec is built on libpng.
+//! * APNG: decoded here as well, because the engine's APNG support drives
+//!   Skia's PNG codec directly.
 //!
 //! Everything is decoded to 8-bit, unpremultiplied RGBA. The C ABI in
 //! `include/flutter_image_codecs.h` is what `flutter::RustImageGenerator`
@@ -16,9 +20,12 @@
 //! Decoded pixels are handed back through caller owned buffers so that the
 //! engine keeps control over allocation and row stride.
 
+mod apng_codec;
 mod format;
+mod ico_codec;
 mod jpeg_codec;
 mod png_codec;
+mod png_encode;
 mod webp_codec;
 
 use std::cell::RefCell;
@@ -31,6 +38,7 @@ pub const FORMAT_UNKNOWN: i32 = 0;
 pub const FORMAT_PNG: i32 = 1;
 pub const FORMAT_JPEG: i32 = 2;
 pub const FORMAT_WEBP: i32 = 3;
+pub const FORMAT_ICO: i32 = 4;
 
 /// Why an image could not be opened.
 #[derive(Debug)]
@@ -72,8 +80,10 @@ pub struct FlutterImageFrameInfo {
 
 enum Image {
   Png(png_codec::PngImage),
+  Apng(apng_codec::ApngImage),
   Jpeg(jpeg_codec::JpegImage),
   Webp(webp_codec::WebpImage),
+  Ico(ico_codec::IcoImage),
 }
 
 /// A decoder for one encoded image.
@@ -91,6 +101,20 @@ impl ImageDecoder {
   pub fn open(data: &[u8]) -> Result<ImageDecoder, OpenError> {
     let detected = format::detect(data);
     let (image, info, icc) = match detected {
+      Format::Png if apng_codec::is_animated(data) => {
+        let apng = apng_codec::open(data)?;
+        let info = FlutterImageCodecInfo {
+          width: apng.width(),
+          height: apng.height(),
+          frame_count: apng.frame_count(),
+          loop_count: apng.loop_count,
+          has_alpha: i32::from(apng.has_alpha),
+          format: FORMAT_PNG,
+        };
+        // The synthesized frames carry no profile; an animation is rendered in
+        // the display's colour space anyway.
+        (Image::Apng(apng), info, Vec::new())
+      },
       Format::Png => {
         let png = png_codec::open(data)?;
         let info = FlutterImageCodecInfo {
@@ -131,6 +155,19 @@ impl ImageDecoder {
         let icc = webp.icc.clone();
         (Image::Webp(webp), info, icc)
       },
+      Format::Ico => {
+        let ico = ico_codec::open(data)?;
+        let info = FlutterImageCodecInfo {
+          width: ico.width,
+          height: ico.height,
+          frame_count: 1,
+          loop_count: 1,
+          has_alpha: i32::from(ico.has_alpha),
+          format: FORMAT_ICO,
+        };
+        let icc = ico.icc.clone();
+        (Image::Ico(ico), info, icc)
+      },
       Format::Unknown => return Err(OpenError::Unsupported),
     };
     Ok(ImageDecoder { image, info, icc })
@@ -147,7 +184,7 @@ impl ImageDecoder {
 
   pub fn frame_info(&mut self, frame: u32) -> Result<FlutterImageFrameInfo, String> {
     match &mut self.image {
-      Image::Png(_) | Image::Jpeg(_) => {
+      Image::Png(_) | Image::Jpeg(_) | Image::Ico(_) => {
         if frame != 0 {
           return Err(format!("still image has no frame {frame}"));
         }
@@ -157,6 +194,23 @@ impl ImageDecoder {
           pos_y: 0,
           width: self.info.width as i32,
           height: self.info.height as i32,
+          dispose_to_background: 0,
+          no_blend: 1,
+          has_alpha: self.info.has_alpha,
+        })
+      },
+      Image::Apng(apng) => {
+        let duration_ms = apng.frame_duration_ms(frame).ok_or_else(|| {
+          format!("apng has no frame {frame}")
+        })?;
+        Ok(FlutterImageFrameInfo {
+          duration_ms,
+          pos_x: 0,
+          pos_y: 0,
+          width: self.info.width as i32,
+          height: self.info.height as i32,
+          // Frames arrive composited, so the engine must neither clear the
+          // canvas after displaying one nor blend the next one over it.
           dispose_to_background: 0,
           no_blend: 1,
           has_alpha: self.info.has_alpha,
@@ -197,6 +251,13 @@ impl ImageDecoder {
         copy_rows(&jpeg.rgba, jpeg.width, jpeg.height, dst, row_bytes)
       },
       Image::Webp(webp) => webp.decode_frame(frame, dst, row_bytes),
+      Image::Apng(apng) => apng.decode_frame(frame, dst, row_bytes),
+      Image::Ico(ico) => {
+        if frame != 0 {
+          return Err(format!("still image has no frame {frame}"));
+        }
+        copy_rows(&ico.rgba, ico.width, ico.height, dst, row_bytes)
+      },
     }
   }
 }
@@ -401,6 +462,83 @@ pub unsafe extern "C" fn flutter_image_decoder_icc_profile(
     return std::ptr::null();
   }
   icc.as_ptr()
+}
+
+/// Encode 8-bit, unpremultiplied RGBA pixels as a PNG.
+///
+/// Returns a buffer of `*out_len` bytes that the caller must release with
+/// [`flutter_image_codec_free_buffer`], or null on failure (see
+/// [`flutter_image_codec_last_error`]).
+///
+/// # Safety
+///
+/// `pixels` must point to at least `(height - 1) * row_bytes + width * 4`
+/// readable bytes, and `out_len` must be null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn flutter_image_codec_encode_png(
+  pixels: *const u8,
+  width: u32,
+  height: u32,
+  row_bytes: usize,
+  out_len: *mut usize,
+) -> *mut u8 {
+  if !out_len.is_null() {
+    // SAFETY: the caller guarantees the out pointer is writable.
+    unsafe { *out_len = 0 };
+  }
+  if pixels.is_null() || width == 0 || height == 0 {
+    set_last_error("png: nothing to encode");
+    return std::ptr::null_mut();
+  }
+
+  let result = catch_unwind(AssertUnwindSafe(|| {
+    let src_stride = width as usize * 4;
+    if row_bytes < src_stride {
+      return Err(format!("png: row stride {row_bytes} < {src_stride}"));
+    }
+    let len = (height as usize - 1) * row_bytes + src_stride;
+    // SAFETY: the caller guarantees `len` readable bytes at `pixels`.
+    let rgba = unsafe { std::slice::from_raw_parts(pixels, len) };
+    png_encode::encode(width, height, rgba, row_bytes)
+  }));
+
+  match result {
+    Ok(Ok(bytes)) => {
+      set_last_error("");
+      let mut boxed = bytes.into_boxed_slice();
+      let length = boxed.len();
+      let pointer = boxed.as_mut_ptr();
+      std::mem::forget(boxed);
+      if !out_len.is_null() {
+        // SAFETY: the caller guarantees the out pointer is writable.
+        unsafe { *out_len = length };
+      }
+      pointer
+    },
+    Ok(Err(message)) => {
+      set_last_error(&message);
+      std::ptr::null_mut()
+    },
+    Err(_) => {
+      set_last_error("png: encoder panicked");
+      std::ptr::null_mut()
+    },
+  }
+}
+
+/// Release a buffer returned by [`flutter_image_codec_encode_png`].
+///
+/// # Safety
+///
+/// `data` and `len` must be exactly what that function returned, and the buffer
+/// must not be used afterwards.
+#[no_mangle]
+pub unsafe extern "C" fn flutter_image_codec_free_buffer(data: *mut u8, len: usize) {
+  if data.is_null() || len == 0 {
+    return;
+  }
+  // SAFETY: the buffer was allocated as a `Box<[u8]>` of exactly `len` bytes.
+  drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, len)) });
 }
 
 /// Decode `frame` into `dst` as tightly packed RGBA.

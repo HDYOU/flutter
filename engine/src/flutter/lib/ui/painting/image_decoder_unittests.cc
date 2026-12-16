@@ -35,7 +35,6 @@
 #include "third_party/skia/include/core/SkImage.h"
 #include "third_party/skia/include/core/SkImageInfo.h"
 #include "third_party/skia/include/core/SkSize.h"
-#include "third_party/skia/include/encode/SkPngEncoder.h"
 
 // CREATE_NATIVE_ENTRY is leaky by design
 // NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
@@ -535,6 +534,9 @@ TEST_F(ImageDecoderFixtureTest, ImpellerPixelConversion32F) {
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
 
+#if defined(SK_CODEC_DECODES_JPEG)
+// This fixture builds on Skia's own codec, which the engine only links
+// where the Rust replacement is not used.
 TEST_F(ImageDecoderFixtureTest, ImpellerWideGamutDisplayP3Opaque) {
   auto data = flutter::testing::OpenFixtureAsSkData("DisplayP3Logo.jpg");
   auto image = SkCodecs::DeferredImage(SkJpegDecoder::Decode(data, nullptr));
@@ -595,7 +597,11 @@ TEST_F(ImageDecoderFixtureTest, ImpellerWideGamutDisplayP3Opaque) {
             impeller::PixelFormat::kR8G8B8A8UNormInt);
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
+#endif
 
+#if defined(SK_CODEC_DECODES_JPEG)
+// This fixture builds on Skia's own codec, which the engine only links
+// where the Rust replacement is not used.
 TEST_F(ImageDecoderFixtureTest, ImpellerNonWideGamut) {
   auto data = flutter::testing::OpenFixtureAsSkData("Horizontal.jpg");
   auto image = SkCodecs::DeferredImage(SkJpegDecoder::Decode(data, nullptr));
@@ -628,6 +634,7 @@ TEST_F(ImageDecoderFixtureTest, ImpellerNonWideGamut) {
             impeller::PixelFormat::kR8G8B8A8UNormInt);
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
+#endif
 
 TEST_F(ImageDecoderFixtureTest, ExifDataIsRespectedOnDecode) {
   auto loop = fml::ConcurrentMessageLoop::Create();
@@ -761,6 +768,9 @@ TEST_F(ImageDecoderFixtureTest, CanDecodeWithoutAGPUContext) {
   latch.Wait();
 }
 
+#if defined(SK_CODEC_DECODES_JPEG)
+// This fixture builds on Skia's own codec, which the engine only links
+// where the Rust replacement is not used.
 TEST_F(ImageDecoderFixtureTest, CanDecodeWithResizes) {
   const auto image_dimensions =
       SkJpegDecoder::Decode(
@@ -843,6 +853,7 @@ TEST_F(ImageDecoderFixtureTest, CanDecodeWithResizes) {
   // Destroy the image decoder
   PostTaskSync(runners.GetUITaskRunner(), [&]() { image_decoder.reset(); });
 }
+#endif
 
 // Verifies https://skia-review.googlesource.com/c/skia/+/259161 is present in
 // Flutter.
@@ -868,6 +879,9 @@ TEST(ImageDecoderTest,
   ASSERT_EQ(webp_generator->GetPlayCount(), static_cast<unsigned int>(2));
 }
 
+#if defined(SK_CODEC_DECODES_JPEG)
+// This fixture builds on Skia's own codec, which the engine only links
+// where the Rust replacement is not used.
 TEST(ImageDecoderTest, VerifySimpleDecoding) {
   auto data = flutter::testing::OpenFixtureAsSkData("Horizontal.jpg");
   auto codec = SkJpegDecoder::Decode(data, nullptr);
@@ -945,6 +959,7 @@ TEST(ImageDecoderTest, VerifySimpleDecoding) {
   EXPECT_EQ(result_4->image_info.size.height, 2);
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
+#endif
 
 #if IMPELLER_SUPPORTS_RENDERING
 TEST(ImageDecoderTest, ClampToMaxTextureSizeKeepsAspectRatio) {
@@ -985,6 +1000,9 @@ TEST(ImageDecoderTest, ImagesWithTransparencyArePremulAlpha) {
   ASSERT_EQ(compressed_image->alphaType(), kPremul_SkAlphaType);
 }
 
+#if defined(SK_CODEC_DECODES_JPEG)
+// This fixture builds on Skia's own codec, which the engine only links
+// where the Rust replacement is not used.
 TEST(ImageDecoderTest, VerifySubpixelDecodingPreservesExifOrientation) {
   auto data = flutter::testing::OpenFixtureAsSkData("Horizontal.jpg");
 
@@ -1005,6 +1023,7 @@ TEST(ImageDecoderTest, VerifySubpixelDecodingPreservesExifOrientation) {
   ASSERT_EQ(600, image->width());
   ASSERT_EQ(200, image->height());
 }
+#endif
 
 TEST_F(ImageDecoderFixtureTest,
        MultiFrameCodecCanBeCollectedBeforeIOTasksFinish) {

@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 #include "flutter/lib/ui/painting/image_encoding.h"
+
+#include "flutter/lib/ui/painting/image_png_encoder.h"
 #include "flutter/lib/ui/painting/image_encoding_impl.h"
 
 #include <memory>
@@ -21,7 +23,6 @@
 #include "flutter/lib/ui/painting/image_encoding_skia.h"
 #include "third_party/skia/include/core/SkImage.h"
 #include "third_party/skia/include/core/SkSurface.h"
-#include "third_party/skia/include/encode/SkPngEncoder.h"
 #include "third_party/tonic/dart_persistent_value.h"
 #include "third_party/tonic/logging/dart_invoke.h"
 #include "third_party/tonic/typed_data/typed_list.h"
@@ -212,7 +213,7 @@ absl::StatusOr<sk_sp<SkData>> EncodeImage(const sk_sp<SkImage>& raster_image,
 
   switch (format) {
     case kPNG: {
-      auto png_image = SkPngEncoder::Encode(nullptr, raster_image.get(), {});
+      auto png_image = EncodeImageToPng(raster_image);
 
       if (png_image == nullptr) {
         return absl::Status(absl::StatusCode::kInternal,

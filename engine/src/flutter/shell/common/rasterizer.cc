@@ -15,6 +15,7 @@
 #include "flutter/flow/layers/offscreen_surface.h"
 #include "flutter/fml/time/time_delta.h"
 #include "flutter/fml/time/time_point.h"
+#include "flutter/lib/ui/painting/image_png_encoder.h"
 #include "flutter/shell/common/base64.h"
 #include "flutter/shell/common/serialization_callbacks.h"
 #include "fml/closure.h"
@@ -31,7 +32,6 @@
 #include "third_party/skia/include/core/SkSerialProcs.h"
 #include "third_party/skia/include/core/SkSize.h"
 #include "third_party/skia/include/core/SkSurface.h"
-#include "third_party/skia/include/encode/SkPngEncoder.h"
 #include "third_party/skia/include/gpu/GpuTypes.h"
 #include "third_party/skia/include/gpu/ganesh/GrBackendSurface.h"
 #include "third_party/skia/include/gpu/ganesh/GrDirectContext.h"
@@ -916,7 +916,7 @@ static sk_sp<SkData> ScreenshotLayerTreeAsPicture(
   SkSerialProcs procs = {0};
   procs.fTypefaceProc = SerializeTypefaceWithData;
   procs.fImageProc = [](SkImage* img, void*) -> SkSerialReturnType {
-    return SkPngEncoder::Encode(nullptr, img, SkPngEncoder::Options{});
+    return EncodeImageToPng(sk_ref_sp(img));
   };
 #endif
 
